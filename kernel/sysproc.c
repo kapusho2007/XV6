@@ -12,7 +12,7 @@ sys_exit(void)
   int n;
   argint(0, &n);
   exit(n);
-  return 0;  // not reached
+  return 0; // not reached
 }
 
 uint64
@@ -43,7 +43,7 @@ sys_sbrk(void)
 
   argint(0, &n);
   addr = myproc()->sz;
-  if(growproc(n) < 0)
+  if (growproc(n) < 0)
     return -1;
   return addr;
 }
@@ -54,12 +54,13 @@ sys_sleep(void)
   int n;
   uint ticks0;
 
-
   argint(0, &n);
   acquire(&tickslock);
   ticks0 = ticks;
-  while(ticks - ticks0 < n){
-    if(killed(myproc())){
+  while (ticks - ticks0 < n)
+  {
+    if (killed(myproc()))
+    {
       release(&tickslock);
       return -1;
     }
@@ -69,15 +70,58 @@ sys_sleep(void)
   return 0;
 }
 
-
-#ifdef LAB_PGTBL
-int
-sys_pgaccess(void)
+// #ifdef LAB_PGTBL
+int sys_pgaccess(void)
 {
   // lab pgtbl: your code here.
+  uint64 start;
+  argaddr(0, &start);
+
+  int num;
+
+  argint(1, &num);
+
+  uint64 user_buf;
+
+  argaddr(2, &user_buf);
+
+  int cnt = 0;
+
+  int flags_to_return = 0;
+
+  if (num < 0 || num > 64)
+  {
+    return 1;
+  }
+  pagetable_t my_pgt = mycpu()->proc->pagetable;
+
+  for (uint64 v_addr = start; v_addr < start + (PGSIZE * num); v_addr += PGSIZE)
+  {
+    pte_t *pte_p;
+    pte_p = walk(my_pgt, v_addr, 0);
+
+    if (pte_p == 0)
+    {
+      cnt++;
+      continue;
+    }
+
+    if ((*pte_p & PTE_A) && (*pte_p & PTE_V))
+    {
+      flags_to_return |= (1L << cnt);
+      *pte_p &= ~PTE_A;
+    }
+    cnt++;
+  }
+
+  if (copyout(my_pgt, user_buf, (char *)&flags_to_return, sizeof(flags_to_return)) < 0)
+  {
+    return -1;
+  }
+
   return 0;
 }
-#endif
+// #endif
 
 uint64
 sys_kill(void)

@@ -1,0 +1,4 @@
+a. Another xv6 system call that could be made faster using a shared read-only page is uptime().
+b. 
+page 0: user text + user data
+page 2: user stack
