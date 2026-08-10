@@ -1,0 +1,5 @@
+a. the function usertrap() called to syscall
+b.  the value of p->trapframe->a7 is 7 , this value represent the syscall and 7 is the: SYS_exec.
+c. the sstatus = 0x200000022 and the 8 bit spp is 0 this means that the previous cpu privileges level was a user level.
+d. lw      a3,0(zero) # 0 <_entry-0x80000000> --> a3 is num
+e. name - initcode ,  pid - 1.
