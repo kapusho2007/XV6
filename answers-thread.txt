@@ -1,0 +1,1 @@
+Thread 2 wants to insert Y. Both threads read the current head A. Thread 1 sets X->next = A, while Thread 2 sets Y->next = A. Then Thread 1 sets the bucket head to X, but Thread 2 later sets the bucket head to Y. The final list is Y -> A, and X is no longer reachable.
