@@ -14,28 +14,33 @@ void freerange(void *pa_start, void *pa_end);
 extern char end[]; // first address after kernel.
                    // defined by kernel.ld.
 
-struct run {
+struct run
+{
   struct run *next;
 };
 
-struct {
-  struct spinlock lock;
-  struct run *freelist;
+struct
+{
+  struct spinlock locks[NCPU];
+  struct run *freelists[NCPU];
 } kmem;
 
-void
-kinit()
+void kinit()
 {
-  initlock(&kmem.lock, "kmem");
-  freerange(end, (void*)PHYSTOP);
+
+  for (int id = 0; id < NCPU; id++)
+  {
+    initlock(&kmem.locks[id], "kmem");
+  }
+
+  freerange(end, (void *)PHYSTOP);
 }
 
-void
-freerange(void *pa_start, void *pa_end)
+void freerange(void *pa_start, void *pa_end)
 {
   char *p;
-  p = (char*)PGROUNDUP((uint64)pa_start);
-  for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE)
+  p = (char *)PGROUNDUP((uint64)pa_start);
+  for (; p + PGSIZE <= (char *)pa_end; p += PGSIZE)
     kfree(p);
 }
 
@@ -43,23 +48,28 @@ freerange(void *pa_start, void *pa_end)
 // which normally should have been returned by a
 // call to kalloc().  (The exception is when
 // initializing the allocator; see kinit above.)
-void
-kfree(void *pa)
+void kfree(void *pa)
 {
   struct run *r;
 
-  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
+  if (((uint64)pa % PGSIZE) != 0 || (char *)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
 
-  r = (struct run*)pa;
+  r = (struct run *)pa;
 
-  acquire(&kmem.lock);
-  r->next = kmem.freelist;
-  kmem.freelist = r;
-  release(&kmem.lock);
+  push_off();
+
+  int id = cpuid();
+
+  acquire(&kmem.locks[id]);
+  r->next = kmem.freelists[id];
+  kmem.freelists[id] = r;
+  release(&kmem.locks[id]);
+
+  pop_off();
 }
 
 // Allocate one 4096-byte page of physical memory.
@@ -68,15 +78,85 @@ kfree(void *pa)
 void *
 kalloc(void)
 {
-  struct run *r;
+  struct run *r = 0;
 
-  acquire(&kmem.lock);
-  r = kmem.freelist;
-  if(r)
-    kmem.freelist = r->next;
-  release(&kmem.lock);
+  push_off();
 
-  if(r)
-    memset((char*)r, 5, PGSIZE); // fill with junk
-  return (void*)r;
+  int id = cpuid();
+
+  acquire(&kmem.locks[id]);
+  r = kmem.freelists[id];
+  if (r)
+  {
+    kmem.freelists[id] = r->next;
+    release(&kmem.locks[id]);
+  }
+  else
+  {
+    release(&kmem.locks[id]);
+    for (int i = 0; i < NCPU; i++)
+    {
+      if (i == id)
+      {
+        continue;
+      }
+
+      acquire(&kmem.locks[i]);
+
+      struct run *page_tmp;
+
+      if (kmem.freelists[i])
+      {
+        int num = 0;
+
+        page_tmp = kmem.freelists[i];
+
+        for (num = 0; page_tmp != 0; num++)
+        {
+          page_tmp = page_tmp->next;
+        }
+
+        num = (num - 2) / 2;
+        page_tmp = kmem.freelists[i];
+        for (int i = 0; i < num; i++)
+        {
+          page_tmp = page_tmp->next;
+        }
+        if (page_tmp->next)
+        {
+
+          if (page_tmp->next->next)
+          {
+            struct run *page_tmp_2 = page_tmp->next->next;
+
+            r = page_tmp->next;
+
+            page_tmp->next = 0;
+
+            release(&kmem.locks[i]);
+            acquire(&kmem.locks[id]);
+            kmem.freelists[id] = page_tmp_2;
+            release(&kmem.locks[id]);
+
+            goto lable;
+          }
+          else
+          {
+            r = page_tmp->next;
+            page_tmp->next = 0;
+            release(&kmem.locks[i]);
+            goto lable;
+          }
+        }
+      }
+      release(&kmem.locks[i]);
+    }
+  }
+
+lable:
+  pop_off();
+
+  if (r)
+    memset((char *)r, 5, PGSIZE); // fill with junk
+  return (void *)r;
 }
